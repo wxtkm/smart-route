@@ -17,3 +17,7 @@ spring:
 logging:
   level:
     root: INFO
+
+ors:
+  api-key: ${ORS_API_KEY}
+  base-url: https://api.heigit.org/openrouteservice/v2
