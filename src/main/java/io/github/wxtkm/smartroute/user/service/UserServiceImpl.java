@@ -9,13 +9,13 @@ import io.github.wxtkm.smartroute.user.dto.response.UserResponse;
 import io.github.wxtkm.smartroute.user.entity.User;
 import io.github.wxtkm.smartroute.user.repository.RoleRepository;
 import io.github.wxtkm.smartroute.user.repository.UserRepository;
-import org.springframework.security.authentication.BadCredentialsException;
-import org.springframework.security.core.userdetails.UsernameNotFoundException;
-import org.springframework.transaction.annotation.Transactional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Locale;
@@ -29,27 +29,45 @@ public class UserServiceImpl implements UserService {
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
 
-
     @Override
     @Transactional
     public UserResponse register(RegisterRequest request) {
 
-        if (userRepository.existsByEmail(request.getEmail())) {
+        String email = request.getEmail()
+                .trim()
+                .toLowerCase(Locale.ROOT);
+
+        String username = request.getUsername()
+                .trim()
+                .toLowerCase(Locale.ROOT);
+
+        if (userRepository.existsByEmailIgnoreCase(email)) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
                     "Email already registered"
             );
         }
 
+        if (userRepository.existsByUsernameIgnoreCase(username)) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Username is already taken"
+            );
+        }
+
         User user = new User();
 
-        user.setFirstName(request.getFirstName());
-        user.setLastName(request.getLastName());
-        user.setEmail(request.getEmail());
+        user.setFirstName(request.getFirstName().trim());
+        user.setLastName(request.getLastName().trim());
+        user.setEmail(email);
+        user.setUsername(username);
 
         user.setPassword(
                 passwordEncoder.encode(request.getPassword())
         );
+
+        // Temporary until email verification is implemented.
+        user.setEmailVerified(false);
 
         User savedUser = userRepository.save(user);
 
@@ -57,18 +75,23 @@ public class UserServiceImpl implements UserService {
                 .id(savedUser.getId())
                 .firstName(savedUser.getFirstName())
                 .lastName(savedUser.getLastName())
+                .username(savedUser.getUsername())
                 .email(savedUser.getEmail())
                 .build();
     }
 
-
     @Override
     public AuthResponse login(LoginRequest request) {
 
-        User user = userRepository.findByEmail(request.getLogin())
-                .or(() -> userRepository.findByUsername(request.getLogin()))
+        String login = request.getLogin().trim();
+
+        User user = userRepository.findByEmailIgnoreCase(login)
+                .or(() -> userRepository.findByUsernameIgnoreCase(login))
                 .orElseThrow(() ->
-                        new BadCredentialsException("Invalid credentials")
+                        new ResponseStatusException(
+                                HttpStatus.UNAUTHORIZED,
+                                "Invalid credentials"
+                        )
                 );
 
         if (!passwordEncoder.matches(
@@ -77,10 +100,11 @@ public class UserServiceImpl implements UserService {
         )) {
             throw new ResponseStatusException(
                     HttpStatus.UNAUTHORIZED,
-                    "Invalid email or password"
+                    "Invalid credentials"
             );
         }
 
+        // Email verification check will be enabled later.
         String token = jwtService.generateToken(user);
 
         return AuthResponse.builder()
@@ -89,30 +113,32 @@ public class UserServiceImpl implements UserService {
                 .build();
     }
 
-
     @Override
     @Transactional
     public UserResponse updateProfile(
             String email,
             UpdateProfileRequest request
     ) {
-        User user = userRepository.findByEmail(email)
+        User user = userRepository.findByEmailIgnoreCase(email)
                 .orElseThrow(() ->
                         new UsernameNotFoundException("User not found")
                 );
 
-        String username = request.getUsername().toLowerCase(Locale.ROOT);
+        String username = request.getUsername()
+                .trim()
+                .toLowerCase(Locale.ROOT);
 
-        if (!username.equalsIgnoreCase(user.getUsername())
-                && userRepository.existsByUsernameIgnoreCase(username)) {
+        if (!username.equalsIgnoreCase(
+                user.getUsername() == null ? "" : user.getUsername()
+        ) && userRepository.existsByUsernameIgnoreCase(username)) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
                     "Username is already taken"
             );
         }
 
-        user.setFirstName(request.getFirstName());
-        user.setLastName(request.getLastName());
+        user.setFirstName(request.getFirstName().trim());
+        user.setLastName(request.getLastName().trim());
         user.setUsername(username);
 
         return UserResponse.builder()
@@ -130,7 +156,7 @@ public class UserServiceImpl implements UserService {
             String email,
             ChangePasswordRequest request
     ) {
-        User user = userRepository.findByEmail(email)
+        User user = userRepository.findByEmailIgnoreCase(email)
                 .orElseThrow(() ->
                         new UsernameNotFoundException("User not found")
                 );
