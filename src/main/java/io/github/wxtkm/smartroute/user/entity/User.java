@@ -38,7 +38,11 @@ public class User {
     private String username;
 
     @Builder.Default
-    @Column(name = "email_verified", nullable = false)
+    @Column(
+            name = "email_verified",
+            nullable = false,
+            columnDefinition = "boolean default false"
+    )
     private boolean emailVerified = false;
 
     @CreationTimestamp
